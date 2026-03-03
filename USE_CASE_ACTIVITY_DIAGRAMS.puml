@@ -1,0 +1,379 @@
+' ============================================
+' USE CASE DIAGRAMS VÀ ACTIVITY DIAGRAMS
+' HỆ THỐNG P2P FILE SHARING
+' ============================================
+
+' ============================================
+' 1. USE CASE - QUẢN LÝ PEER
+' ============================================
+@startuml UseCase_PeerManagement
+left to right direction
+
+actor "Người dùng\n(User)" as User
+actor "System Scheduler" as Scheduler
+
+rectangle "Quản lý Peer (Peer Management)" {
+  usecase "Phát hiện Peer tự động\n(Auto Discovery)" as UC_AutoDiscovery
+  usecase "Thêm Peer thủ công\n(handleAddPeer)" as UC_AddPeer
+  usecase "Xóa Peer\n(handleRemovePeer)" as UC_RemovePeer
+  usecase "Refresh danh sách Peers\n(handleRefreshPeers)" as UC_RefreshPeers
+  usecase "Xem thông tin Peer\n(Peer Table View)" as UC_ViewPeer
+}
+
+User --> UC_AddPeer
+User --> UC_RemovePeer
+User --> UC_RefreshPeers
+User --> UC_ViewPeer
+
+Scheduler --> UC_AutoDiscovery
+
+UC_ViewPeer ..> UC_AutoDiscovery : <<include>>
+
+@enduml
+
+' ============================================
+' 2. USE CASE - GỬI FILE
+' ============================================
+@startuml UseCase_SendFile
+left to right direction
+
+actor "Người dùng\n(User)" as User
+actor "System Scheduler" as Scheduler
+
+rectangle "Gửi File (Send File)" {
+  usecase "Chọn file và gửi tới Peer\n(handleSendFile)" as UC_SendFile
+  usecase "Xem danh sách Transfers\n(updateTransferList)" as UC_ViewTransfers
+  usecase "Refresh Transfers\n(handleRefreshTransfers)" as UC_RefreshTransfers
+  usecase "Theo dõi tiến trình gửi\n(Progress, Status)" as UC_TrackProgress
+}
+
+User --> UC_SendFile
+User --> UC_ViewTransfers
+User --> UC_RefreshTransfers
+User --> UC_TrackProgress
+
+Scheduler --> UC_ViewTransfers : <<auto update 2s>>
+Scheduler --> UC_TrackProgress : <<auto update 2s>>
+
+UC_SendFile ..> UC_TrackProgress : <<include>>
+UC_ViewTransfers ..> UC_TrackProgress : <<include>>
+
+@enduml
+
+' ============================================
+' 3. USE CASE - NHẬN & QUẢN LÝ FILE ĐÃ NHẬN
+' ============================================
+@startuml UseCase_ReceiveFile
+left to right direction
+
+actor "Người dùng\n(User)" as User
+actor "System Scheduler" as Scheduler
+
+rectangle "Nhận và quản lý File đã nhận" {
+  usecase "Tự động nhận File\n(FileReceiver + TransferSession)" as UC_AutoReceive
+  usecase "Xem danh sách File đã nhận\n(updateReceivedFilesList)" as UC_ViewReceived
+  usecase "Mở thư mục chứa File\n(openFileFolder)" as UC_OpenFolder
+  usecase "Thông báo File mới nhận\n(showReceivedFileNotification)" as UC_NotifyNew
+}
+
+Scheduler --> UC_AutoReceive
+Scheduler --> UC_ViewReceived : <<auto update 2s>>
+Scheduler --> UC_NotifyNew : <<auto>>
+
+User --> UC_ViewReceived
+User --> UC_OpenFolder
+
+UC_AutoReceive ..> UC_NotifyNew : <<include>>
+
+@enduml
+
+' ============================================
+' 4. USE CASE - PHÂN TÍCH FILE VỚI N8N
+' ============================================
+@startuml UseCase_N8nAnalysis
+left to right direction
+
+actor "Người dùng\n(User)" as User
+actor "Hệ thống n8n / AI" as N8N
+
+rectangle "Phân tích File với N8n" {
+  usecase "Chọn File để phân tích\n(handleAnalyzeFileWithN8n)" as UC_SelectFile
+  usecase "Kiểm tra kích thước File\n(max 10MB)" as UC_CheckSize
+  usecase "Gửi File tới N8n Webhook\n(N8nClient.sendFileForAnalysis)" as UC_SendToN8N
+  usecase "Nhận kết quả phân tích\n(AI Result)" as UC_ReceiveAIResult
+  usecase "Hiển thị kết quả trên UI" as UC_ShowAIResult
+}
+
+User --> UC_SelectFile
+
+UC_SelectFile ..> UC_CheckSize : <<include>>
+UC_CheckSize ..> UC_SendToN8N : <<include>>
+UC_SendToN8N --> N8N
+N8N --> UC_ReceiveAIResult
+UC_ReceiveAIResult ..> UC_ShowAIResult : <<include>>
+User --> UC_ShowAIResult
+
+@enduml
+
+' ============================================
+' 5. USE CASE - QUẢN LÝ THƯ MỤC
+' ============================================
+@startuml UseCase_FolderManagement
+left to right direction
+
+actor "Người dùng\n(User)" as User
+
+rectangle "Quản lý thư mục lưu trữ" {
+  usecase "Mở thư mục Incoming\n(handleOpenIncomingFolder)" as UC_OpenIncoming
+  usecase "Mở thư mục Organized\n(handleOpenOrganizedFolder)" as UC_OpenOrganized
+  usecase "Mở thư mục Quarantine\n(handleOpenQuarantineFolder)" as UC_OpenQuarantine
+}
+
+User --> UC_OpenIncoming
+User --> UC_OpenOrganized
+User --> UC_OpenQuarantine
+
+@enduml
+
+' ============================================
+' 6. ACTIVITY - QUẢN LÝ PEER
+' ============================================
+@startuml Activity_PeerManagement
+start
+
+:Khởi động ứng dụng;
+:Khởi tạo P2PService\nvà PeerDiscovery;
+
+' Bắt đầu discovery tự động
+:Bắt đầu auto discovery\n(UDP broadcast mỗi 5s);
+:Lắng nghe broadcast từ peers khác;
+:Cập nhật danh sách\ndiscovered peers;
+
+:Hiển thị danh sách peers\ntrong bảng Peers;
+
+while (Người dùng thao tác?) is (Có)
+  if (Nhấn "Add Peer"?) then (Có)
+    :Mở dialog nhập IP:Port;
+    :User nhập giá trị kiểu\n192.168.1.100:9876;
+    :Gọi P2PService.addPeer(ipPort);
+    :Cập nhật lại danh sách peers;
+  else (Không)
+    if (Nhấn "Remove Peer"?) then (Có)
+      :Lấy peer đang chọn trong bảng;
+      :Gọi P2PService.removePeer(peer);
+      :Cập nhật lại danh sách peers;
+    else (Không)
+      if (Nhấn "Refresh"?) then (Có)
+        :Gọi P2PService.refreshPeers();
+        :Load lại danh sách peers\n(từ discovered + thủ công);
+      else (Không)
+        :Xem thông tin Peer:\nIP:Port, Name, Last Seen, Status;
+      endif
+    endif
+  endif
+endwhile
+
+stop
+@enduml
+
+' ============================================
+' 7. ACTIVITY - GỬI FILE
+' ============================================
+@startuml Activity_SendFile
+start
+
+:Người dùng ở tab Transfers\nhoặc màn hình chính;
+:Nhấn nút "📤 Send File";
+
+:Hiển thị FileChooser;
+:User chọn một file từ hệ thống;
+
+if (User bấm Cancel?) then (Có)
+  :Hủy thao tác gửi file;
+  stop
+else (Không)
+  :Hiển thị dialog chọn Peer\n(showPeerSelectionDialog);
+  :User chọn peer đích;
+
+  if (Không chọn peer?) then (Có)
+    :Hiển thị cảnh báo\n"Không có peer nào đang online";
+    stop
+  else (Đã chọn)
+    :Gọi handleSendFile();
+    :MainController -> P2PService.sendFile(file, peer);
+
+    :TransferManager tạo\nOutgoingTransferSession;
+    :FileSender chia file thành chunks (8KB);
+    :Tính checksum SHA-256\n(ChecksumUtil);
+
+    :Gửi METADATA packet\nqua UDPClient;
+    :Đợi METADATA_ACK;
+    
+    repeat
+      :Gửi từng DATA chunk;
+      :Đợi DATA_ACK;
+      if (Không nhận ACK?) then (Có)
+        :Retry chunk\n(tối đa 3 lần);
+      endif
+      :Cập nhật progress session;
+    repeat while (Còn chunk?)
+
+    :Gửi COMPLETE packet;
+    :Đợi COMPLETE_ACK;
+    :Đánh dấu trạng thái session\n= COMPLETE hoặc ERROR;
+    :Ghi log kết quả;
+
+    :UI gọi updateTransferList()\nmỗi 2s để hiển thị\n- File Name\n- Peer\n- Progress\n- Status;
+  endif
+endif
+
+stop
+@enduml
+
+' ============================================
+' 8. ACTIVITY - NHẬN FILE
+' ============================================
+@startuml Activity_ReceiveFile
+start
+
+:Khởi động UDPServer\nvà FileReceiver;
+:UDPServer lắng nghe\ncác UDP packet đến;
+
+while (Có packet mới?) is (Có)
+  :Nhận packet từ peer gửi\n(UDPServer -> TransferManager);
+
+  if (Loại packet = METADATA?) then (METADATA)
+    :FileReceiver.handleMetadata();
+    :Tạo mới TransferSession\nvới FileInfo;
+    :Tạo thư mục temp\n(StorageManager.getTempPath());
+    :Gửi METADATA_ACK;
+  else (DATA / COMPLETE)
+    if (Loại packet = DATA?) then (DATA)
+      :FileReceiver.handleData();
+      :Lưu chunk vào thư mục tạm\n(incoming/temp);
+      :Đánh dấu chunk đã nhận\ntrong BitSet;
+      :Cập nhật receivedChunkCount;
+      :Gửi DATA_ACK;
+      if (Đã nhận đủ tất cả chunks?) then (Đủ)
+        :Tự động gọi handleComplete();
+      endif
+    else (COMPLETE)
+      :FileReceiver.handleComplete();
+      :Kiểm tra tất cả chunks đã nhận;
+      if (Đã nhận đủ tất cả chunks?) then (Đủ)
+        :Lắp ráp file từ các chunk\n(FileChunker.mergeChunks);
+        :Tính lại checksum SHA-256\n(ChecksumUtil);
+        if (Checksum khớp?) then (Khớp)
+          :Di chuyển file vào incoming\n(StorageManager);
+          :Gửi COMPLETE_ACK ngay lập tức;
+          :Gọi FileOrganizer.processReceivedFile();
+          note right
+            FileOrganizer sẽ xử lý:
+            - Security check
+            - Organize/Quarantine
+            - Gửi N8n webhook
+          end note
+        else (Sai checksum)
+          :Đánh dấu session ERROR;
+          :Gửi ERROR packet;
+          :Ghi log lỗi checksum;
+          :Xóa file tạm;
+        endif
+      else (Thiếu chunk)
+        :Ghi log cảnh báo thiếu chunk;
+        :Có thể yêu cầu retry chunks;
+      endif
+    endif
+  endif
+endwhile
+
+stop
+@enduml
+
+' ============================================
+' 9. ACTIVITY - PHÂN TÍCH FILE VỚI N8N
+' ============================================
+@startuml Activity_N8nAnalysis
+start
+
+:Người dùng mở tab\nReceived Files;
+:Chọn chức năng\n"🤖 Analyze with N8n";
+
+:Hiển thị FileChooser;
+:User chọn file cần phân tích;
+
+if (User bấm Cancel?) then (Có)
+  :Hủy thao tác phân tích;
+  stop
+else (Không)
+  :Kiểm tra file tồn tại;
+  if (File không tồn tại?) then (Có)
+    :Hiển thị lỗi\n"File does not exist";
+    stop
+  else (Tồn tại)
+    :Kiểm tra kích thước file;
+    if (File > 10MB?) then (Lớn hơn)
+      :Hiển thị cảnh báo\n"File quá lớn (max 10MB)";
+      stop
+    else (Hợp lệ)
+      :Hiển thị status\n"Analyzing file with N8n...";
+      :Gọi N8nClient.sendFileForAnalysis(file, null);
+
+      :Đọc file (nếu là text file);
+      :Tạo WebhookPayload;
+      :Gửi HTTP POST tới webhook N8n\n(N8nClient.sendWebhookRequest);
+
+      :Chờ phản hồi;
+      if (Nhận được kết quả AI?) then (Có)
+        :Phân tích JSON kết quả;
+        :Trích xuất label/summary;
+        :Hiển thị kết quả\ntrên UI (dialog/info);
+        :Ghi log kết quả phân tích;
+      else (Timeout / lỗi)
+        if (Retry enabled?) then (Có)
+          :Retry với exponential backoff\n(tối đa 3 lần);
+        else (Không)
+          :Hiển thị thông báo\nlỗi kết nối N8n;
+          :Ghi log lỗi phân tích;
+        endif
+      endif
+    endif
+  endif
+endif
+
+stop
+@enduml
+
+' ============================================
+' 10. ACTIVITY - QUẢN LÝ THƯ MỤC
+' ============================================
+@startuml Activity_FolderManagement
+start
+
+:Người dùng mở tab\nReceived Files hoặc menu Folder;
+
+while (Người dùng thao tác?) is (Có)
+  if (Nhấn "Open Incoming Folder"?) then (Incoming)
+    :Gọi handleOpenIncomingFolder();
+    :Lấy đường dẫn từ\nStorageManager.getIncomingPath();
+    :Mở thư mục bằng\nDesktop.getDesktop().open(...);
+  else (Không)
+    if (Nhấn "Open Organized Folder"?) then (Organized)
+      :Gọi handleOpenOrganizedFolder();
+      :Lấy đường dẫn từ\nStorageManager.getOrganizedPath();
+      :Mở thư mục organized/;
+    else (Không)
+      if (Nhấn "Open Quarantine Folder"?) then (Quarantine)
+        :Gọi handleOpenQuarantineFolder();
+        :Lấy đường dẫn từ\nStorageManager.getQuarantinePath();
+        :Mở thư mục quarantine/;
+      else (Không)
+        :Chờ thao tác tiếp theo;
+      endif
+    endif
+  endif
+endwhile
+
+stop
+@enduml
+

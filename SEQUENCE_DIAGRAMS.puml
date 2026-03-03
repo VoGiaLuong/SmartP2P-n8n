@@ -1,0 +1,357 @@
+' ============================================
+' SEQUENCE DIAGRAMS
+' HỆ THỐNG P2P FILE SHARING
+' ============================================
+
+' ============================================
+' 1. SEQUENCE - QUẢN LÝ PEER
+' ============================================
+@startuml Sequence_PeerManagement
+actor User as U
+participant "UI\n(MainController)" as UI
+participant "P2PService" as SVC
+participant "PeerDiscovery" as PD
+
+== Khởi động & Auto Discovery ==
+UI -> SVC: initialize()
+SVC -> PD: start()
+PD -> PD: bind socket port 9875
+PD -> PD: schedule broadcast mỗi 5s
+PD -> PD: start listening thread
+
+loop Mỗi 5 giây
+  PD -> PD: broadcastPresence()\n(UDP broadcast port 9875)
+  PD -> PD: listenForBroadcasts()\n(cập nhật discovered peers)
+end
+
+== Hiển thị danh sách Peers ==
+UI -> SVC: getAllPeers()
+SVC -> PD: getDiscoveredPeers()
+PD --> SVC: Set<Peer> (discovered)
+SVC -> SVC: getAllPeers()\n(discovered + knownPeers)
+SVC --> UI: Set<Peer>
+UI -> UI: hiển thị bảng Peers\n(updatePeerList)
+
+== Người dùng thao tác ==
+
+U -> UI: click "➕ Add Peer"
+UI -> UI: show dialog nhập IP:Port
+U --> UI: nhập "192.168.1.100:9876"
+UI -> SVC: addPeer(ipPort)
+SVC -> SVC: parse IP:Port\ncreate Peer object
+SVC -> SVC: knownPeers.add(peer)
+note right: Peer được thêm vào knownPeers\n(không gọi PeerDiscovery)
+UI -> SVC: getAllPeers()
+SVC --> UI: Set<Peer>\n(có peer mới)
+UI -> UI: cập nhật bảng Peers
+
+U -> UI: chọn một Peer\nvà click "Remove Peer"
+UI -> SVC: removePeer(peer)
+SVC -> SVC: knownPeers.remove(peer)
+note right: Chỉ xóa khỏi knownPeers\n(discovered peers tự động quản lý)
+UI -> SVC: getAllPeers()
+SVC --> UI: Set<Peer>\n(đã xóa)
+UI -> UI: cập nhật bảng Peers
+
+U -> UI: click "🔄 Refresh"
+UI -> SVC: refreshPeers()
+note right: refreshPeers() chỉ log\n(discovery tự động chạy)
+UI -> SVC: getAllPeers()
+SVC -> PD: getDiscoveredPeers()
+PD --> SVC: Set<Peer> (discovered)
+SVC -> SVC: getAllPeers()\n(discovered + knownPeers)
+SVC --> UI: Set<Peer>
+UI -> UI: cập nhật bảng Peers
+
+@enduml
+
+' ============================================
+' 2. SEQUENCE - GỬI FILE
+' ============================================
+@startuml Sequence_SendFile
+actor User as U
+participant "UI\n(MainController)" as UI
+participant "P2PService" as SVC
+participant "TransferManager" as TM
+participant "FileSender" as FS
+participant "FileChunker" as FC
+participant "UDPClient" as UC
+participant "Peer\n(đích)" as P
+
+U -> UI: click "📤 Send File"
+UI -> UI: mở FileChooser\nchọn file
+U --> UI: chọn file
+UI -> UI: showPeerSelectionDialog()
+U --> UI: chọn Peer đích
+
+UI -> SVC: sendFile(file, peer)
+SVC -> TM: sendFile(file, peer)
+TM -> FS: calculateTotalChunks(file.length())
+FS -> FC: calculateTotalChunks(fileSize)
+FC --> FS: totalChunks
+FS --> TM: totalChunks
+
+TM -> TM: tạo OutgoingTransferSession\n(sessionId, file, peer, totalChunks)
+TM -> TM: outgoingSessions.put(sessionId, session)
+TM -> FS: sendFile(file, peer, session)
+
+== Gửi file ==
+FS -> FS: calculateSHA256(file)\n(ChecksumUtil)
+FS -> FS: tạo FileInfo\n(file, checksum, totalChunks)
+FS -> FS: tạo sessionId (UUID)
+
+FS -> UC: gửi METADATA packet\n(FileInfo + checksum)
+UC -> P: UDP packet (METADATA)
+P --> UC: METADATA_ACK
+UC --> FS: ACK received
+
+FS -> FC: splitFile(file)
+FC --> FS: List<byte[]> chunks
+
+loop với từng chunk (i = 0..totalChunks-1)
+  FS -> UC: gửi DATA packet(chunk_i)
+  UC -> P: UDP packet (DATA)
+  P --> UC: DATA_ACK
+  UC --> FS: ACK received
+  FS -> TM: session.markChunkSent()
+  FS -> TM: update progress
+end
+
+FS -> UC: gửi COMPLETE packet
+UC -> P: UDP packet (COMPLETE)
+P --> UC: COMPLETE_ACK
+UC --> FS: ACK received
+
+FS -> TM: session.setStatus(COMPLETE)
+TM --> SVC: return true
+SVC --> UI: CompletableFuture<Boolean>
+
+== Auto update UI ==
+loop mỗi 2 giây
+  UI -> SVC: getOutgoingSessions()
+  SVC -> TM: getOutgoingSessions()
+  TM --> SVC: Map<String, OutgoingTransferSession>
+  SVC --> UI: danh sách sessions
+  UI -> UI: updateTransferList()\n(Progress, Status)
+end
+
+@enduml
+
+' ============================================
+' 3. SEQUENCE - NHẬN FILE + XỬ LÝ
+' ============================================
+@startuml Sequence_ReceiveFile
+participant "Peer\n(gửi)" as P
+participant "UDPServer" as UDPSrv
+participant "TransferManager" as TM
+participant "FileReceiver" as FR
+participant "FileChunker" as FC
+participant "StorageManager" as SM
+participant "ChecksumUtil" as CU
+participant "FileOrganizer" as FO
+participant "SecurityChecker" as SC
+participant "MimeDetector" as MD
+participant "N8nClient" as N8N
+participant "UI\n(MainController)" as UI
+
+== Nhận metadata ==
+P -> UDPSrv: UDP packet (METADATA)
+UDPSrv -> TM: handlePacket(packet, senderAddress, senderPort)
+TM -> FR: handleMetadata(packet, senderAddress, senderPort)
+FR -> FR: extractFileInfo từ packet
+FR -> SM: getTempPath()
+SM --> FR: tempPath
+FR -> FR: tạo thư mục temp/sessionId
+FR -> FR: tạo TransferSession\n(sessionId, fileInfo, tempDir)
+FR -> FR: session.setStatus(RECEIVING)
+FR -> UDPSrv: send METADATA_ACK
+UDPSrv --> P: UDP packet (METADATA_ACK)
+TM -> TM: activeSessions.put(sessionId, session)
+
+== Nhận DATA chunks ==
+loop Nhận DATA packet
+  P -> UDPSrv: UDP packet (DATA, chunk_i)
+  UDPSrv -> TM: handlePacket(packet, ...)
+  TM -> FR: handleData(packet, senderAddress, senderPort)
+  FR -> FR: extract chunkIndex, chunkData
+  FR -> FC: saveChunk(chunkData, chunkPath)
+  FR -> FR: session.markChunkReceived(chunkIndex)
+  FR -> FR: session.updateLastActivity()
+  FR -> UDPSrv: send DATA_ACK
+  UDPSrv --> P: UDP packet (DATA_ACK)
+  
+  alt Đã nhận đủ tất cả chunks
+    FR -> FR: handleComplete(session, ...)
+  end
+end
+
+== Nhận COMPLETE ==
+P -> UDPSrv: UDP packet (COMPLETE)
+UDPSrv -> TM: handlePacket(packet, ...)
+TM -> FR: getSession(sessionId)
+FR --> TM: TransferSession
+TM -> FR: handleComplete(session, senderAddress, senderPort)
+
+== Ghép file và verify ==
+FR -> FR: session.setStatus(MERGING)
+FR -> FC: verifyChunksComplete(tempDir, totalChunks)
+FC --> FR: true/false
+
+alt Tất cả chunks đã nhận
+  FR -> SM: getIncomingPath()
+  SM --> FR: incomingPath
+  FR -> FC: mergeChunks(tempDir, outputPath, totalChunks)
+  FC --> FR: mergedFile
+  
+  FR -> FR: session.setStatus(VERIFYING)
+  FR -> CU: calculateChecksum(mergedFile)
+  CU --> FR: actualChecksum
+  FR -> FR: so sánh với expectedChecksum
+  
+  alt Checksum khớp
+    FR -> FR: session.setStatus(COMPLETE)
+    FR -> FR: session.setDestinationPath(outputPath)
+    FR -> UDPSrv: send COMPLETE_ACK
+    UDPSrv --> P: UDP packet (COMPLETE_ACK)
+    FR -> FC: cleanupChunks(tempDir)
+    
+    == Xử lý file (Security + Organize + N8n) ==
+    FR -> FO: processReceivedFile(session)
+    
+    FO -> FO: file = new File(session.getDestinationPath())
+    FO -> SC: checkFile(file)
+    SC -> MD: detect(file)
+    MD --> SC: actualMime, extensionMime
+    SC -> SC: so sánh MIME, phân loại verdict
+    SC --> FO: SecurityResult\n(verdict, actualMime, ...)
+    
+    FO -> FO: fileInfo.setMimeType(actualMime)
+    
+    alt verdict = HIGH/CRITICAL (quarantined)
+      FO -> SM: getQuarantinePath()
+      SM --> FO: quarantinePath
+      FO -> FO: move file vào quarantine/
+      note right: File đã được quarantine\n(không organize)
+    else verdict = SAFE
+      FO -> FO: organizeFile(file, fileInfo)
+      FO -> SM: getOrganizedSubdirectory(extension)
+      SM --> FO: organizedSubDir
+      FO -> FO: move file vào organizedSubDir/
+    end
+    
+    == Gửi webhook sang N8n ==
+    FO -> N8N: sendWebhook(file, fileInfo, securityResult, filePath)
+    N8N -> N8N: build WebhookPayload
+    N8N -> N8N: sendWebhookWithRetry(payload)
+    N8N -> N8N: HTTP POST tới webhook URL
+    note right: N8n workflow xử lý\n(không đợi response)
+    
+  else Checksum sai
+    FR -> FR: session.setStatus(FAILED)
+    FR -> FR: mergedFile.delete()
+    FR -> UDPSrv: send ERROR packet
+    UDPSrv --> P: UDP packet (ERROR)
+  end
+else Thiếu chunks
+  FR -> FR: session.setStatus(FAILED)
+  FR -> FR: ghi log cảnh báo
+end
+
+== Cập nhật UI ==
+loop mỗi 2 giây
+  UI -> SVC: getReceivedFiles()
+  SVC -> SM: getOrganizedPath()\ngetQuarantinePath()
+  SM --> SVC: paths
+  SVC -> SVC: scan files từ organized/\nvà quarantine/
+  SVC --> UI: List<ReceivedFileInfo>
+  UI -> UI: updateReceivedFilesList()
+  UI -> UI: showReceivedFileNotification()\n(nếu file mới)
+end
+
+@enduml
+
+' ============================================
+' 4. SEQUENCE - PHÂN TÍCH FILE VỚI N8N
+' ============================================
+@startuml Sequence_N8nAnalysis
+actor User as U
+participant "UI\n(MainController)" as UI
+participant "N8nClient" as N8N
+participant "N8n Workflow\n(AI)" as WF
+
+U -> UI: click "🤖 Analyze with N8n"
+UI -> UI: mở FileChooser
+U --> UI: chọn file
+
+UI -> UI: kiểm tra file.exists()
+alt File không tồn tại
+  UI -> U: hiển thị lỗi\n"File does not exist"
+  stop
+end
+
+UI -> UI: kiểm tra kích thước file\n(max 10MB)
+alt File > 10MB
+  UI -> U: hiển thị cảnh báo\n"File quá lớn (max 10MB)"
+  stop
+else Hợp lệ
+  UI -> UI: statusLabel.setText\n("Analyzing file with N8n...")
+  UI -> N8N: sendFileForAnalysis(file, null)
+  
+  N8N -> N8N: detect MIME type\n(Files.probeContentType hoặc Tika)
+  N8N -> N8N: extract text content\n(nếu là text file: PDF, DOCX, TXT)
+  N8N -> N8N: encode base64\n(nếu là image)
+  N8N -> N8N: build JSON payload\n(fileName, mimeType, textContent, base64Content)
+  
+  N8N -> WF: HTTP POST /webhook/analyze-file\n(JSON payload)
+  WF -> WF: AI phân tích nội dung file\n(Gemini AI)
+  WF --> N8N: trả JSON kết quả AI\n(label, summary, ...)
+  
+  alt Nhận được kết quả
+    N8N --> UI: CompletableFuture<String>\n(label/summary)
+    UI -> UI: hiển thị kết quả\n(dialog/info message)
+    UI -> UI: ghi log kết quả AI
+  else Timeout / lỗi
+    N8N -> N8N: retry với exponential backoff\n(tối đa 3 lần)
+    alt Retry thành công
+      N8N --> UI: kết quả phân tích
+    else Vẫn lỗi
+      N8N --> UI: null hoặc error message
+      UI -> U: hiển thị thông báo\nlỗi kết nối N8n
+    end
+  end
+end
+
+@enduml
+
+' ============================================
+' 5. SEQUENCE - MỞ THƯ MỤC
+' ============================================
+@startuml Sequence_OpenFolder
+actor User as U
+participant "UI\n(MainController)" as UI
+participant "StorageManager" as SM
+participant "Desktop API\n(java.awt.Desktop)" as DESK
+
+== Mở thư mục Incoming ==
+U -> UI: click "Open Incoming Folder"
+UI -> SM: getIncomingPath()
+SM --> UI: incomingPath
+UI -> DESK: Desktop.getDesktop().open(incomingPath)
+DESK -> DESK: mở File Explorer\n(Windows) / Finder (macOS) / Nautilus (Linux)
+
+== Mở thư mục Organized ==
+U -> UI: click "Open Organized Folder"
+UI -> SM: getOrganizedPath()
+SM --> UI: organizedPath
+UI -> DESK: Desktop.getDesktop().open(organizedPath)
+DESK -> DESK: mở File Explorer
+
+== Mở thư mục Quarantine ==
+U -> UI: click "Open Quarantine Folder"
+UI -> SM: getQuarantinePath()
+SM --> UI: quarantinePath
+UI -> DESK: Desktop.getDesktop().open(quarantinePath)
+DESK -> DESK: mở File Explorer
+
+@enduml
+

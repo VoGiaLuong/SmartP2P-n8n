@@ -1,0 +1,320 @@
+' ============================================
+' UML DIAGRAMS CHO HỆ THỐNG P2P FILE SHARING
+' ============================================
+' Sử dụng PlantUML để render các diagram này
+' Công cụ: http://www.plantuml.com/plantuml
+' Hoặc VS Code extension: PlantUML
+' ============================================
+
+' ============================================
+' 1. USE CASE DIAGRAM
+' ============================================
+@startuml UseCaseDiagram
+left to right direction
+
+actor "Người dùng\n(Peer trong LAN)" as User
+actor "Hệ thống n8n\n(AI + Workflow)" as N8N
+
+rectangle "Hệ thống chia sẻ tệp P2P" {
+  usecase "Khởi động ứng dụng\n(MainApplication + P2PService)" as UC_Start
+  usecase "Khám phá peer trong LAN\n(PeerDiscovery)" as UC_Discover
+  usecase "Chọn peer và gửi tệp\n(FileSender)" as UC_SendFile
+  usecase "Nhận tệp từ peer khác\n(FileReceiver)" as UC_ReceiveFile
+  usecase "Kiểm tra MIME & bảo mật\n(MimeDetector + SecurityChecker)" as UC_Security
+  usecase "Cách ly file nguy hiểm\n(FileOrganizer - quarantine)" as UC_Quarantine
+  usecase "Sắp xếp file an toàn\n(FileOrganizer - organized)" as UC_Organize
+  usecase "Gửi webhook sang n8n\n(N8nClient)" as UC_Webhook
+  usecase "Xem log & trạng thái\n(LoggerUtil + UI bảng lịch sử)" as UC_ViewLog
+}
+
+User --> UC_Start
+User --> UC_Discover
+User --> UC_SendFile
+User --> UC_ReceiveFile
+User --> UC_ViewLog
+
+UC_ReceiveFile --> UC_Security
+UC_Security --> UC_Quarantine
+UC_Security --> UC_Organize
+UC_Security --> UC_Webhook
+
+UC_Webhook --> N8N
+N8N --> UC_ViewLog
+
+@enduml
+
+' ============================================
+' 2. CLASS DIAGRAM – ĐẦY ĐỦ CÁC CLASS TRONG PROJECT
+' ============================================
+@startuml ClassDiagram
+skinparam classAttributeIconSize 0
+
+package "com.p2p" {
+  class P2PFileSharingApp
+  class SimpleFileTransferTest
+}
+
+package "com.p2p.config" {
+  class AppConfig
+}
+
+package "com.p2p.model" {
+  class FileInfo
+  class OutgoingTransferSession
+  class Peer
+  class SecurityResult {
+    enum Verdict {
+      SAFE
+      MEDIUM
+      HIGH
+      CRITICAL
+    }
+  }
+  class TransferSession
+  class WebhookPayload
+}
+
+package "com.p2p.network" {
+  class Packet
+  class PeerDiscovery
+  class UDPClient
+  class UDPServer
+}
+
+package "com.p2p.security" {
+  class FileValidator
+  class MimeDetector
+  class SecurityChecker
+}
+
+package "com.p2p.service" {
+  class P2PService
+}
+
+package "com.p2p.storage" {
+  class FileOrganizer
+  class StorageManager
+}
+
+package "com.p2p.transfer" {
+  class FileChunker
+  class FileReceiver
+  class FileSender
+  class TransferManager
+}
+
+package "com.p2p.ui" {
+  class MainApplication
+  class MainController
+}
+
+package "com.p2p.util" {
+  class ChecksumUtil
+  class FileUtil
+  class JsonUtil
+  class LoggerUtil
+}
+
+package "com.p2p.webhook" {
+  class N8nClient
+}
+
+'============================
+' Quan hệ chính giữa các lớp
+'============================
+
+' App main
+P2PFileSharingApp --> AppConfig
+P2PFileSharingApp --> StorageManager
+P2PFileSharingApp --> FileOrganizer
+P2PFileSharingApp --> TransferManager
+P2PFileSharingApp --> UDPServer
+P2PFileSharingApp --> PeerDiscovery
+
+' Service
+P2PService --> AppConfig
+P2PService --> StorageManager
+P2PService --> FileOrganizer
+P2PService --> TransferManager
+P2PService --> UDPServer
+P2PService --> PeerDiscovery
+
+' UI
+MainApplication --> P2PService
+MainApplication --> MainController
+MainController --> P2PService
+MainController --> N8nClient
+MainController --> OutgoingTransferSession
+MainController --> Peer
+
+' Network
+PeerDiscovery --> AppConfig
+PeerDiscovery --> Peer
+PeerDiscovery --> Packet
+UDPServer --> AppConfig
+UDPServer --> Packet
+UDPClient --> AppConfig
+UDPClient --> Packet
+
+' Transfer
+TransferManager --> UDPServer
+TransferManager --> FileSender
+TransferManager --> FileReceiver
+TransferManager --> Peer
+TransferManager --> StorageManager
+TransferManager --> TransferSession
+TransferManager --> OutgoingTransferSession
+FileSender --> UDPClient
+FileSender --> FileInfo
+FileSender --> Peer
+FileSender --> Packet
+FileSender --> ChecksumUtil
+FileSender --> FileChunker
+FileReceiver --> UDPServer
+FileReceiver --> FileInfo
+FileReceiver --> TransferSession
+FileReceiver --> StorageManager
+FileReceiver --> FileOrganizer
+FileReceiver --> ChecksumUtil
+FileReceiver --> Packet
+FileChunker --> FileInfo
+
+' Model
+OutgoingTransferSession --> Peer
+TransferSession --> FileInfo
+WebhookPayload --> FileInfo
+WebhookPayload --> SecurityResult
+
+' Security
+SecurityChecker --> AppConfig
+SecurityChecker --> StorageManager
+SecurityChecker --> MimeDetector
+SecurityChecker --> FileValidator
+SecurityChecker --> SecurityResult
+MimeDetector --> AppConfig
+MimeDetector --> SecurityResult
+MimeDetector --> FileUtil
+
+' Storage
+StorageManager --> AppConfig
+StorageManager --> FileUtil
+FileOrganizer --> StorageManager
+FileOrganizer --> FileInfo
+FileOrganizer --> SecurityResult
+FileOrganizer --> TransferSession
+FileOrganizer --> SecurityChecker
+FileOrganizer --> FileUtil
+FileOrganizer --> N8nClient
+
+' Webhook / AI
+N8nClient --> AppConfig
+N8nClient --> FileInfo
+N8nClient --> SecurityResult
+N8nClient --> WebhookPayload
+N8nClient --> JsonUtil
+
+' Utils
+ChecksumUtil --> FileUtil
+LoggerUtil --> AppConfig
+
+@enduml
+
+' ============================================
+' 3. SEQUENCE DIAGRAM – GỬI & NHẬN FILE + N8N + AI
+' ============================================
+@startuml SequenceDiagram
+actor User as U
+participant "MainController\n(JavaFX UI)" as UI
+participant "P2PService" as SVC
+participant "TransferManager" as TM
+participant "FileSender" as FS
+participant "UDPClient" as UC
+
+participant "UDPServer" as US
+participant "FileReceiver" as FR
+participant "StorageManager" as SM
+participant "FileOrganizer" as FO
+participant "SecurityChecker" as SEC
+participant "MimeDetector" as MD
+participant "N8nClient" as N8N
+participant "n8n Workflow\n(AI + Email/Webhook)" as W
+
+U -> UI: Chọn peer và file\n(Click "Gửi tệp")
+UI -> SVC: requestSendFile(peer, file)
+SVC -> TM: sendFile(peer, file)
+TM -> FS: sendFile(peer, file)
+
+FS -> ChecksumUtil: calculateSHA256(file)
+FS -> FileChunker: splitFile(file)
+FS -> UC: send METADATA packet
+UC --> FS: ACK / timeout
+FS -> UC: send DATA packets (chunks)
+FS -> UC: send FINAL checksum
+
+== Phía nhận ==
+
+US -> TM: onPacketReceived(Packet)
+TM -> FR: handleIncomingPacket(Packet)
+FR -> StorageManager: getIncomingPath()
+FR -> FileInfo: create metadata
+FR -> ChecksumUtil: verifyChecksum()
+FR --> TM: TransferSession created/updated
+
+== Sau khi nhận đủ file ==
+
+FR -> FO: processReceivedFile(tempFile, fileInfo, session)
+
+FO -> SEC: checkFileSecurity(file, fileInfo)
+SEC -> MD: detect(file)
+MD --> SEC: SecurityResult
+SEC --> FO: SecurityResult
+
+alt File nguy hiểm (HIGH/CRITICAL)
+  FO: move to quarantine/
+else File an toàn
+  FO: move to organized/ theo MIME
+end
+
+FO -> N8N: sendFileEvent(fileInfo, SecurityResult)
+N8N -> W: HTTP POST /webhook/...
+W --> N8N: AI result / email status
+N8N --> FO: OK
+FO --> UI: cập nhật log & trạng thái
+
+@enduml
+
+' ============================================
+' 4. ACTIVITY DIAGRAM – QUY TRÌNH XỬ LÝ FILE NHẬN ĐƯỢC
+' ============================================
+@startuml ActivityDiagram
+start
+
+:Nhận đủ các gói dữ liệu\n(TransferManager + FileReceiver);
+:Ghép file tạm trong thư mục incoming\n(StorageManager);
+
+:Kiểm tra checksum SHA-256\n(ChecksumUtil);
+if (Checksum hợp lệ?) then (Có)
+  :Tạo FileInfo\n(metadata: tên, size, MIME sơ bộ...);
+  :Gọi FileOrganizer.processReceivedFile();
+
+  :SecurityChecker.checkFileSecurity();
+  :MimeDetector.detect(file)\n(so sánh MIME thực tế & extension);
+
+  if (Verdict = HIGH/CRITICAL?) then (Nguy hiểm)
+    :Di chuyển file vào\nthư mục quarantine/;
+  else (An toàn)
+    :Di chuyển file vào\nthư mục organized/\n(theo MIME: documents/, images/...);
+  endif
+
+  :Gửi WebhookPayload\nsang n8n (N8nClient);
+  :n8n gọi AI phân tích nội dung,\nlog kết quả, gửi email nếu cần;
+  :Ghi log chi tiết\n(LoggerUtil + logs/YYYY-MM-DD.log);
+else (Sai checksum)
+  :Đánh dấu phiên truyền lỗi;
+  :Xoá file tạm hoặc\nkhông cho sử dụng;
+  :Ghi log lỗi checksum;
+endif
+
+stop
+@enduml
+

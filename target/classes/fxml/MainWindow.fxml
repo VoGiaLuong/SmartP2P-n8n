@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<BorderPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="com.p2p.ui.MainController"
+            stylesheets="@../styles/modern.css">
+
+   <top>
+      <HBox alignment="CENTER_LEFT" spacing="12" styleClass="app-bar">
+         <padding>
+            <Insets top="12" right="14" bottom="12" left="14"/>
+         </padding>
+
+         <VBox spacing="2">
+            <Label text="P2P File Sharing" styleClass="app-title"/>
+            <Label text="UDP • Chunking • ACK/Retry • Checksum • Security • AI + n8n" styleClass="app-subtitle"/>
+         </VBox>
+
+         <Region HBox.hgrow="ALWAYS"/>
+
+         <HBox alignment="CENTER_RIGHT" spacing="8">
+            <Label fx:id="topPeersBadge" text="Peers" styleClass="badge"/>
+            <Label fx:id="topTransfersBadge" text="Transfers" styleClass="badge"/>
+            <Label fx:id="serverPortLabel" text="Port: --" styleClass="badge"/>
+         </HBox>
+
+         <Separator orientation="VERTICAL"/>
+
+         <Button text="Send" mnemonicParsing="false" onAction="#handleSendFile" styleClass="primary"/>
+         <Button text="Analyze" mnemonicParsing="false" onAction="#handleAnalyzeFileWithN8n" styleClass="secondary"/>
+
+         <MenuButton text="Folders" styleClass="ghost">
+            <items>
+               <MenuItem text="Incoming" onAction="#handleOpenIncomingFolder" mnemonicParsing="false"/>
+               <MenuItem text="Organized" onAction="#handleOpenOrganizedFolder" mnemonicParsing="false"/>
+               <MenuItem text="Quarantine" onAction="#handleOpenQuarantineFolder" mnemonicParsing="false"/>
+            </items>
+         </MenuButton>
+
+         <MenuButton text="More" styleClass="ghost">
+            <items>
+               <MenuItem text="Settings" onAction="#handleSettings" mnemonicParsing="false"/>
+               <MenuItem text="About" onAction="#handleAbout" mnemonicParsing="false"/>
+               <SeparatorMenuItem mnemonicParsing="false"/>
+               <MenuItem text="Exit" onAction="#handleExit" mnemonicParsing="false"/>
+            </items>
+         </MenuButton>
+      </HBox>
+   </top>
+
+   <left>
+      <VBox spacing="10" styleClass="sidebar">
+         <padding>
+            <Insets top="14" right="12" bottom="14" left="12"/>
+         </padding>
+
+         <Label text="Navigation" styleClass="sidebar-title"/>
+
+         <fx:define>
+            <ToggleGroup fx:id="navGroup"/>
+         </fx:define>
+
+         <ToggleButton fx:id="navPeersButton" toggleGroup="$navGroup" selected="true" text="Peers" styleClass="nav-button"/>
+         <ToggleButton fx:id="navTransfersButton" toggleGroup="$navGroup" text="Transfers" styleClass="nav-button"/>
+         <ToggleButton fx:id="navReceivedButton" toggleGroup="$navGroup" text="Received" styleClass="nav-button"/>
+
+         <Region VBox.vgrow="ALWAYS"/>
+
+         <HBox spacing="8">
+            <Button text="Refresh Peers" mnemonicParsing="false" onAction="#handleRefreshPeers" styleClass="ghost"/>
+         </HBox>
+         <HBox spacing="8">
+            <Button text="Refresh Transfers" mnemonicParsing="false" onAction="#handleRefreshTransfers" styleClass="ghost"/>
+         </HBox>
+         <HBox spacing="8">
+            <Button text="Refresh Received" mnemonicParsing="false" onAction="#handleRefreshReceivedFiles" styleClass="ghost"/>
+         </HBox>
+      </VBox>
+   </left>
+
+   <center>
+      <StackPane fx:id="contentStack" styleClass="content-root">
+         <!-- ===================== PEERS VIEW ===================== -->
+         <VBox fx:id="peersView" spacing="12" styleClass="content-pane">
+            <padding>
+               <Insets top="14" right="14" bottom="14" left="14"/>
+            </padding>
+
+            <HBox spacing="10" alignment="CENTER_LEFT" styleClass="toolbar">
+               <Label text="Peers" styleClass="title"/>
+               <Region HBox.hgrow="ALWAYS"/>
+
+               <TextField fx:id="peerSearchField" promptText="Search IP / name..." styleClass="search"/>
+
+               <Separator orientation="VERTICAL"/>
+
+               <Button text="Add" mnemonicParsing="false" onAction="#handleAddPeer" styleClass="secondary"/>
+               <Button text="Remove" mnemonicParsing="false" onAction="#handleRemovePeer" styleClass="danger"/>
+            </HBox>
+
+            <Label fx:id="peerSummaryLabel" text="Peers: 0" styleClass="muted"/>
+
+            <TableView fx:id="peerTable" VBox.vgrow="ALWAYS">
+               <columns>
+                  <TableColumn fx:id="peerIpColumn" text="IP:Port" prefWidth="220"/>
+                  <TableColumn fx:id="peerNameColumn" text="Name" prefWidth="220"/>
+                  <TableColumn fx:id="peerLastSeenColumn" text="Last Seen" prefWidth="200"/>
+                  <TableColumn fx:id="peerStatusColumn" text="Status" prefWidth="120"/>
+               </columns>
+            </TableView>
+         </VBox>
+
+         <!-- ===================== TRANSFERS VIEW ===================== -->
+         <VBox fx:id="transfersView" spacing="12" styleClass="content-pane">
+            <padding>
+               <Insets top="14" right="14" bottom="14" left="14"/>
+            </padding>
+
+            <HBox spacing="10" alignment="CENTER_LEFT" styleClass="toolbar">
+               <Label text="Transfers" styleClass="title"/>
+               <Region HBox.hgrow="ALWAYS"/>
+               <Label fx:id="transferSummaryLabel" text="Active: 0" styleClass="muted"/>
+               <Separator orientation="VERTICAL"/>
+               <Button text="Send" mnemonicParsing="false" onAction="#handleSendFile" styleClass="primary"/>
+            </HBox>
+
+            <TableView fx:id="transferTable" VBox.vgrow="ALWAYS">
+               <columns>
+                  <TableColumn fx:id="transferFileColumn" text="File" prefWidth="320"/>
+                  <TableColumn fx:id="transferPeerColumn" text="Peer" prefWidth="220"/>
+                  <TableColumn fx:id="transferProgressColumn" text="Progress" prefWidth="160"/>
+                  <TableColumn fx:id="transferStatusColumn" text="Status" prefWidth="160"/>
+                  <TableColumn fx:id="transferSpeedColumn" text="Speed" prefWidth="140"/>
+               </columns>
+            </TableView>
+         </VBox>
+
+         <!-- ===================== RECEIVED VIEW ===================== -->
+         <VBox fx:id="receivedView" spacing="12" styleClass="content-pane">
+            <padding>
+               <Insets top="14" right="14" bottom="14" left="14"/>
+            </padding>
+
+            <HBox spacing="10" alignment="CENTER_LEFT" styleClass="toolbar">
+               <Label text="Received" styleClass="title"/>
+               <Region HBox.hgrow="ALWAYS"/>
+               <TextField fx:id="receivedSearchField" promptText="Search filename..." styleClass="search"/>
+               <Separator orientation="VERTICAL"/>
+               <Button text="Incoming" mnemonicParsing="false" onAction="#handleOpenIncomingFolder" styleClass="secondary"/>
+            </HBox>
+
+            <TableView fx:id="receivedFilesTable" VBox.vgrow="ALWAYS">
+               <columns>
+                  <TableColumn fx:id="receivedFileNameColumn" text="File" prefWidth="320"/>
+                  <TableColumn fx:id="receivedAiLabelColumn" text="AI Label" prefWidth="160"/>
+                  <TableColumn fx:id="receivedAiConfidenceColumn" text="Conf." prefWidth="90"/>
+                  <TableColumn fx:id="receivedFileSizeColumn" text="Size" prefWidth="110"/>
+                  <TableColumn fx:id="receivedFileDateColumn" text="Received" prefWidth="170"/>
+                  <TableColumn fx:id="receivedFileStatusColumn" text="Status" prefWidth="140"/>
+                  <TableColumn fx:id="receivedFileActionColumn" text="Action" prefWidth="110"/>
+               </columns>
+            </TableView>
+
+            <Label text="Tip: AI Label/Conf lấy từ file .meta.json (sidecar) sau khi nhận xong." styleClass="muted"/>
+         </VBox>
+      </StackPane>
+   </center>
+
+   <bottom>
+      <HBox spacing="12" alignment="CENTER_LEFT" styleClass="status-bar">
+         <padding>
+            <Insets top="8" right="14" bottom="8" left="14"/>
+         </padding>
+         <Label fx:id="statusLabel" text="Ready" styleClass="status"/>
+         <Region HBox.hgrow="ALWAYS"/>
+         <Label text="LAN only • UDP reliable (ACK/Retry) • Semantic AI label + automation" styleClass="muted"/>
+      </HBox>
+   </bottom>
+
+</BorderPane>

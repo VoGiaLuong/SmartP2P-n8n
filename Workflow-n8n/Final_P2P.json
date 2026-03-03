@@ -1,0 +1,595 @@
+{
+  "name": "Final_P2P",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "file-received",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1952,
+        528
+      ],
+      "id": "4f9c7bda-fd4b-448d-9401-7c991b70ccee",
+      "name": "Webhook (file-received)",
+      "webhookId": "4c156486-adae-4970-ba06-952f18ae3c93"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfor (const item of items) {\n  const root = item.json || {};\n  const body = (root.body && typeof root.body === 'object') ? root.body : root;\n  const sec = body.security || {};\n\n  const notifyEmail = String(body.notifyEmail ?? root.notifyEmail ?? '').trim();\n\n  item.json = {\n    fileName: body.fileName ?? '',\n    filePath: body.filePath ?? '',\n    fileSize: Number(body.fileSize ?? 0),\n    extension: body.extension ?? '',\n    mimeType: body.mimeType ?? '',\n    checksum: body.checksum ?? '',\n    notifyEmail,\n\n    encoding: body.encoding ?? 'none',\n    content: body.content ?? '',\n\n    securityStatus: String(sec.status ?? '').trim().toUpperCase(),\n    securityVerdict: String(sec.verdict ?? '').trim().toUpperCase(),\n    securityMessage: String(sec.message ?? '').trim(),\n\n    timestamp: body.timestamp ?? root.timestamp ?? Date.now()\n  };\n}\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1712,
+        528
+      ],
+      "id": "b0a44e1e-a8d7-4101-9ee3-9118c6805677",
+      "name": "Code (Flatten Payload)"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  ok: true,\n  queued: true,\n  fileName: $json.fileName,\n  securityStatus: $json.securityStatus,\n  checksum: $json.checksum,\n  timestamp: $json.timestamp\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -1424,
+        800
+      ],
+      "id": "f36d9edc-b079-4924-bf6e-940eeee3b235",
+      "name": "Respond to Webhook (ACK Early)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfor (const item of items) {\n  const j = item.json || {};\n\n  let content = (typeof j.content === 'string') ? j.content : '';\n  content = content.trim();\n\n  // Only let AI analyze text\n  if ((j.encoding || '').toLowerCase() !== 'text') {\n    content = '';\n  }\n\n  const LIMIT = 12000;\n  if (content.length > LIMIT) content = content.slice(0, LIMIT) + '\\n... [truncated]';\n\n  j.content = content;\n  j.contentPreview = content ? content.slice(0, 400) : '';\n\n  j.notifyEmail = String(j.notifyEmail || '').trim();\n  j.emailTo = j.notifyEmail || 'vogialuong301@gmail.com';\n\n  // init AI + event fields (so log has stable schema)\n  j.aiLabel = '';\n  j.aiConfidence = '';\n  j.aiSummary = '';\n  j.aiTags = [];\n\n  j.eventShouldCreate = false;\n  j.eventTitle = '';\n  j.eventStart = '';\n  j.eventEnd = '';\n  j.eventLocation = '';\n  j.eventLink = '';\n\n  item.json = j;\n}\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1488,
+        528
+      ],
+      "id": "5bc6cc08-e132-4dfe-ac61-0ae19ce296cd",
+      "name": "Code (Trim Content)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "7c9cc500-b1d5-4f3c-a841-f82df66b33ac",
+              "leftValue": "={{ $json.isSafe }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1184,
+        528
+      ],
+      "id": "931a2151-20e1-45ef-bd28-9a79ea44936c",
+      "name": "IF (SAFE?)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction dash(v) {\n  if (v === null || v === undefined) return '-';\n  const s = String(v).trim();\n  return s ? s : '-';\n}\n\nfunction escapeHtml(text) {\n  return String(text)\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;');\n}\n\nfor (const item of items) {\n  const j = item.json;\n  const to = (j.emailTo && String(j.emailTo).trim()) ? String(j.emailTo).trim() : ((j.notifyEmail && String(j.notifyEmail).trim()) ? String(j.notifyEmail).trim() : 'vogialuong301@gmail.com');\n\n  const subject = `⚠️ P2P: File ${dash(j.securityStatus)} - ${dash(j.fileName)}`;\n\n  const html = `\n<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">\n  <p style=\"background: #fff3cd; border-left: 4px solid #ffc107; padding: 12px; color: #856404;\">\n    ⚠️ P2P nhận file nhưng KHÔNG an toàn để phân tích AI.\n  </p>\n  \n  <h3 style=\"background: #fbbc04; color: white; padding: 8px 12px; margin-top: 20px;\">📄 THÔNG TIN FILE</h3>\n  <table style=\"width: 100%; border-collapse: collapse;\">\n    <tr><td style=\"padding: 4px 0;\"><strong>Tên:</strong></td><td>${escapeHtml(dash(j.fileName))}</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Loại:</strong></td><td>${escapeHtml(dash(j.extension))} • ${escapeHtml(dash(j.mimeType))}</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Kích thước:</strong></td><td>${escapeHtml(dash(j.fileSize))} bytes</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Đường dẫn:</strong></td><td style=\"word-break: break-all; font-size: 11px;\">${escapeHtml(dash(j.filePath))}</td></tr>\n  </table>\n  \n  <h3 style=\"background: #ea4335; color: white; padding: 8px 12px; margin-top: 20px;\">🛡️ BẢO MẬT</h3>\n  <table style=\"width: 100%; border-collapse: collapse;\">\n    <tr><td style=\"padding: 4px 0;\"><strong>Status:</strong></td><td><span style=\"background: #f8d7da; color: #721c24; padding: 2px 8px; border-radius: 3px;\">${escapeHtml(dash(j.securityStatus))}</span></td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Verdict:</strong></td><td>${escapeHtml(dash(j.securityVerdict))}</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Message:</strong></td><td>${escapeHtml(dash(j.securityMessage))}</td></tr>\n  </table>\n  \n  <p style=\"font-size: 11px; color: #666; margin-top: 20px;\">\n    🔎 Checksum (SHA-256): <code style=\"background: #f8f9fa; padding: 2px 4px;\">${escapeHtml(dash(j.checksum))}</code>\n  </p>\n</div>\n  `.trim();\n\n  j.emailTo = to;\n  j.emailSubject = subject;\n  j.emailBody = html;\n}\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -944,
+        704
+      ],
+      "id": "2e2bc066-8ad2-4b64-98d7-4502a3c7e341",
+      "name": "Code (Build Email - Not SAFE)"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3-pro-preview",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -1024,
+        336
+      ],
+      "id": "ed8973da-fe43-4bfc-b350-5e591da2b9c6",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "tGXj92oayQ9LNcdx",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{(() => {\nconst fileName = $json.fileName || '';\nconst mimeType = $json.mimeType || '';\nconst content = ($json.content || '').trim();\nconst notifyEmail = ($json.notifyEmail || '').trim();\n\nreturn `Bạn là AI phân tích nội dung file cho hệ thống P2P. Trả về DUY NHẤT JSON thuần (không markdown, không giải thích).\n\nFORMAT:\n{\n  \"label\": \"Meeting|Invoice|Payslip|Contract|Report|Notice|Email|Letter|Form|Document|Other\",\n  \"confidence\": 0.0,\n  \"tags\": [\"...\"],\n  \"summary\": \"...\",\n  \"extracted\": {\n    \"event\": {\n      \"should_create\": false,\n      \"title\": \"\",\n      \"start\": \"\",\n      \"end\": \"\",\n      \"location\": \"\",\n      \"notes\": \"\"\n    }\n  }\n}\n\nQUY TẮC TIME:\n- Nếu có lịch/meeting/deadline -> should_create=true\n- start/end ưu tiên RFC3339 có timezone: YYYY-MM-DDTHH:mm:ss+07:00\n- Nếu chỉ có HH:mm (thiếu seconds) vẫn được, hệ thống sẽ tự chuẩn hoá.\n- Nếu không có end -> tự set theo loại:\n  + meeting: +1h30\n  + training: +2h\n  + deadline: end = start\n\nMetadata: fileName=${fileName}, mimeType=${mimeType}, notifyEmail=${notifyEmail}\n\nNội dung:\n\"\"\"\n${content}\n\"\"\"`;\n})()}}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.6,
+      "position": [
+        -1024,
+        144
+      ],
+      "id": "47088ae1-f286-44c3-a1dd-a3506c58b4de",
+      "name": "Basic LLM Chain (Gemini)",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function tryParse(raw) {\n  if (!raw || typeof raw !== 'string') return null;\n  const s = raw.trim();\n  try { return JSON.parse(s); } catch (e) {}\n  const a = s.indexOf('{');\n  const b = s.lastIndexOf('}');\n  if (a >= 0 && b > a) {\n    try { return JSON.parse(s.slice(a, b + 1)); } catch (e) {}\n  }\n  return null;\n}\n\n// ép kiểu boolean chuẩn\nfunction toBool(v) {\n  if (v === true) return true;\n  if (v === false) return false;\n  const s = String(v ?? '').trim().toLowerCase();\n  if (s === 'true' || s === '1' || s === 'yes') return true;\n  if (s === 'false' || s === '0' || s === 'no' || s === '') return false;\n  return false;\n}\n\nfunction mergeMissing(target, src) {\n  if (!src) return;\n  for (const [k, v] of Object.entries(src)) {\n    if (target[k] === undefined) target[k] = v;\n  }\n}\n\nconst items = $input.all();\nconst baseItems = $items('Code (Trim Content)');\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const j = item.json || {};\n  const base = baseItems?.[i]?.json || {};\n\n  mergeMissing(j, base);\n\n  const raw = j.text || j.output || j.response || '';\n  const obj = tryParse(raw) || {};\n\n  j.aiLabel = obj.label || '';\n  j.aiConfidence = (obj.confidence ?? '');\n  j.aiSummary = obj.summary || '';\n  j.aiTags = Array.isArray(obj.tags) ? obj.tags : [];\n\n  const ev0 = (obj.extracted && obj.extracted.event && typeof obj.extracted.event === 'object')\n    ? obj.extracted.event : {};\n\n  const shouldCreate = toBool(ev0.should_create);\n\n  const ev = {\n    should_create: shouldCreate,\n    title: ev0.title || '',\n    start: ev0.start || '',\n    end: ev0.end || '',\n    location: ev0.location || '',\n    notes: ev0.notes || ''\n  };\n\n  j.eventShouldCreate = shouldCreate;\n  j.eventTitle = ev.title;\n  j.eventStart = ev.start;\n  j.eventEnd = ev.end;\n  j.eventLocation = ev.location;\n  j.event = ev;\n  const notify = String(j.notifyEmail ?? '').trim();\n  j.notifyEmail = notify || null;\n  j.emailTo = notify || null;\n\n  item.json = j;\n}\n\nreturn items;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -656,
+        400
+      ],
+      "id": "08b3d878-cdc9-48ba-aae1-d0c2d717591d",
+      "name": "Code (Parse AI JSON)"
+    },
+    {
+      "parameters": {
+        "jsCode": "function normalizeRfc3339(s) {\n  if (!s || typeof s !== 'string') return '';\n  let x = s.trim();\n\n  // Add seconds if missing\n  x = x.replace(\n    /^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})(Z|[+\\-]\\d{2}:\\d{2})$/,\n    '$1:00$2'\n  );\n\n  // If missing timezone but has datetime, default +07:00\n  if (/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?$/.test(x)) {\n    if (/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$/.test(x)) x = x + ':00';\n    x = x + '+07:00';\n  }\n\n  return x;\n}\n\nfunction isRfc3339(s) {\n  return typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?(Z|[+\\-]\\d{2}:\\d{2})$/.test(s.trim());\n}\n\nconst items = $input.all();\nfor (const item of items) {\n  const j = item.json || {};\n\n  if (j.eventShouldCreate) {\n    j.eventStart = normalizeRfc3339(j.eventStart);\n    j.eventEnd = normalizeRfc3339(j.eventEnd);\n\n    // If end missing but start valid -> set end = start\n    if (!j.eventEnd && j.eventStart) j.eventEnd = j.eventStart;\n\n    // nếu end == start, cộng 15 phút để tránh Google Calendar 400\n    const s = Date.parse(j.eventStart);\n    const e = Date.parse(j.eventEnd);\n    if (!isNaN(s) && !isNaN(e) && e <= s) {\n      j.eventEnd = new Date(s + 15 * 60 * 1000).toISOString();\n    }\n\n    if (!isRfc3339(j.eventStart) || !isRfc3339(j.eventEnd)) {\n      j.eventShouldCreate = false;\n      j.eventStart = '';\n      j.eventEnd = '';\n    }\n  }\n\n  // giữ emailTo ổn định\n  j.notifyEmail = String(j.notifyEmail || '').trim();\n  j.emailTo = String(j.emailTo || j.notifyEmail || 'vogialuong301@gmail.com').trim();\n\n  item.json = j;\n}\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -432,
+        400
+      ],
+      "id": "0bdac3c8-f063-4c97-8e1e-0547984bfa9b",
+      "name": "Code (Normalize + Validate Event Time)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "7015b150-e71e-4d03-8c95-d0f512cf898d",
+              "leftValue": "={{ $json.eventShouldCreate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        416
+      ],
+      "id": "b6752f18-bb03-4e63-9ffd-dcfcfea60b17",
+      "name": "IF (Create Event?)"
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "88e288b5a88f1908e38cad8b591d9aed50212c1e9e217eee50388c45469da25d@group.calendar.google.com",
+          "mode": "list",
+          "cachedResultName": "P2P Events"
+        },
+        "start": "={{$json.eventStart}}",
+        "end": "={{$json.eventEnd}}",
+        "additionalFields": {
+          "description": "={{$json.event?.notes || $json.aiSummary || ''}}",
+          "location": "={{$json.eventLocation || ''}}",
+          "summary": "={{$json.eventTitle || ('P2P: ' + $json.fileName)}}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "6a784ed0-5321-4eda-8cbe-22ba0d0b48df",
+      "name": "Create an event",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "VMObDlarMkvRApjH",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [
+        240,
+        176
+      ],
+      "id": "4ec2266b-3425-47ba-83cc-41555329af91",
+      "name": "Merge (Input + Calendar Result)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction dash(v) {\n  if (v === null || v === undefined) return '-';\n  const s = String(v).trim();\n  return s ? s : '-';\n}\n\nfunction escapeHtml(text) {\n  return String(text)\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;');\n}\n\nfor (const item of items) {\n  const j = item.json || {};\n\n  const link = j.htmlLink || j.data?.htmlLink || j.body?.htmlLink || '';\n  j.eventLink = link || '';\n\n  const to = String(j.emailTo || j.notifyEmail || 'vogialuong301@gmail.com').trim() || 'vogialuong301@gmail.com';\n  const title = j.eventTitle || j.fileName || 'Sự kiện P2P';\n\n  const subject = `📅 P2P: Đã tạo lịch - ${title}`;\n\n  const html = `\n<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">\n  <p>P2P đã phân tích nội dung và tạo sự kiện lịch.</p>\n  \n  <h3 style=\"background: #4285f4; color: white; padding: 8px 12px; margin-top: 20px;\">📅 SỰ KIỆN</h3>\n  <table style=\"width: 100%; border-collapse: collapse;\">\n    <tr><td style=\"padding: 4px 0;\"><strong>Tiêu đề:</strong></td><td>${escapeHtml(dash(j.eventTitle))}</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Thời gian:</strong></td><td>${escapeHtml(dash(j.eventStart))} → ${escapeHtml(dash(j.eventEnd))}</td></tr>\n    ${j.eventLocation && j.eventLocation.trim() ? `<tr><td style=\"padding: 4px 0;\"><strong>Địa điểm:</strong></td><td>${escapeHtml(dash(j.eventLocation))}</td></tr>` : ''}\n    ${link ? `<tr><td style=\"padding: 4px 0;\"><strong>🔗 Mở lịch:</strong></td><td><a href=\"${escapeHtml(link)}\" style=\"color: #4285f4;\">Xem trên Google Calendar</a></td></tr>` : ''}\n  </table>\n  \n  <h3 style=\"background: #34a853; color: white; padding: 8px 12px; margin-top: 20px;\">🧠 TÓM TẮT</h3>\n  <p style=\"background: #f8f9fa; padding: 12px; border-left: 3px solid #34a853;\">${escapeHtml(dash(j.aiSummary))}</p>\n  \n  ${Array.isArray(j.aiTags) && j.aiTags.length ? `<p><strong>🏷️ Tags:</strong> ${j.aiTags.map(t => `<span style=\"background: #e8f0fe; padding: 2px 8px; border-radius: 3px; margin-right: 4px;\">${escapeHtml(t)}</span>`).join('')}</p>` : ''}\n  \n  <h3 style=\"background: #fbbc04; color: white; padding: 8px 12px; margin-top: 20px;\">📄 THÔNG TIN FILE</h3>\n  <table style=\"width: 100%; border-collapse: collapse;\">\n    <tr><td style=\"padding: 4px 0;\"><strong>Tên:</strong></td><td>${escapeHtml(dash(j.fileName))}</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Loại:</strong></td><td>${escapeHtml(dash(j.extension))} • ${escapeHtml(dash(j.mimeType))}</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Kích thước:</strong></td><td>${escapeHtml(dash(j.fileSize))} bytes</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Đường dẫn:</strong></td><td style=\"word-break: break-all; font-size: 11px;\">${escapeHtml(dash(j.filePath))}</td></tr>\n  </table>\n  \n  <h3 style=\"background: #ea4335; color: white; padding: 8px 12px; margin-top: 20px;\">🛡️ BẢO MẬT</h3>\n  <table style=\"width: 100%; border-collapse: collapse;\">\n    <tr><td style=\"padding: 4px 0;\"><strong>Status:</strong></td><td><span style=\"background: #d4edda; color: #155724; padding: 2px 8px; border-radius: 3px;\">${escapeHtml(dash(j.securityStatus))}</span></td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Message:</strong></td><td>${escapeHtml(dash(j.securityMessage))}</td></tr>\n  </table>\n</div>\n  `.trim();\n\n  j.emailTo = to;\n  j.emailSubject = subject;\n  j.emailBody = html;\n  item.json = j;\n}\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        224
+      ],
+      "id": "ef44bac9-2fed-4af4-bdcf-533a3be89b94",
+      "name": "Code (Build Email - Event)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction dash(v) {\n  if (v === null || v === undefined) return '-';\n  const s = String(v).trim();\n  return s ? s : '-';\n}\n\nfunction escapeHtml(text) {\n  return String(text)\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;');\n}\n\nfor (const item of items) {\n  const j = item.json;\n  const to = String(j.emailTo || j.notifyEmail || 'vogialuong301@gmail.com').trim() || 'vogialuong301@gmail.com';\n\n  const subject = `📄 P2P: Nhận file - ${dash(j.fileName)}`;\n\n  const html = `\n<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">\n  <p>P2P nhận file mới. Không phát hiện sự kiện lịch trong nội dung.</p>\n  \n  <h3 style=\"background: #34a853; color: white; padding: 8px 12px; margin-top: 20px;\">🧠 TÓM TẮT</h3>\n  <p style=\"background: #f8f9fa; padding: 12px; border-left: 3px solid #34a853;\">${escapeHtml(dash(j.aiSummary))}</p>\n  \n  ${Array.isArray(j.aiTags) && j.aiTags.length ? `<p><strong>🏷️ Tags:</strong> ${j.aiTags.map(t => `<span style=\"background: #e8f0fe; padding: 2px 8px; border-radius: 3px; margin-right: 4px;\">${escapeHtml(t)}</span>`).join('')}</p>` : ''}\n  \n  <h3 style=\"background: #fbbc04; color: white; padding: 8px 12px; margin-top: 20px;\">📄 THÔNG TIN FILE</h3>\n  <table style=\"width: 100%; border-collapse: collapse;\">\n    <tr><td style=\"padding: 4px 0;\"><strong>Tên:</strong></td><td>${escapeHtml(dash(j.fileName))}</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Loại:</strong></td><td>${escapeHtml(dash(j.extension))} • ${escapeHtml(dash(j.mimeType))}</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Kích thước:</strong></td><td>${escapeHtml(dash(j.fileSize))} bytes</td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Đường dẫn:</strong></td><td style=\"word-break: break-all; font-size: 11px;\">${escapeHtml(dash(j.filePath))}</td></tr>\n  </table>\n  \n  <h3 style=\"background: #ea4335; color: white; padding: 8px 12px; margin-top: 20px;\">🛡️ BẢO MẬT</h3>\n  <table style=\"width: 100%; border-collapse: collapse;\">\n    <tr><td style=\"padding: 4px 0;\"><strong>Status:</strong></td><td><span style=\"background: #d4edda; color: #155724; padding: 2px 8px; border-radius: 3px;\">${escapeHtml(dash(j.securityStatus))}</span></td></tr>\n    <tr><td style=\"padding: 4px 0;\"><strong>Message:</strong></td><td>${escapeHtml(dash(j.securityMessage))}</td></tr>\n  </table>\n</div>\n  `.trim();\n\n  j.emailTo = to;\n  j.emailSubject = subject;\n  j.emailBody = html;\n}\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        48,
+        560
+      ],
+      "id": "db37fd40-825f-41ad-b0ed-b2f80ffce726",
+      "name": "Code (Build Email - Summary)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfor (const item of items) {\n  const j = item.json || {};\n\n  // ép kiểu để Sheets không 400\n  j.timestamp = new Date(Number(j.timestamp) || Date.now()).toISOString();\n  j.fileSize = String(j.fileSize ?? '');\n  j.aiConfidence = String(j.aiConfidence ?? '');\n  j.aiTags = Array.isArray(j.aiTags) ? j.aiTags.join(', ') : String(j.aiTags || '');\n  j.eventShouldCreate = String(!!j.eventShouldCreate);\n\n  if (j.event && typeof j.event === 'object') j.event = JSON.stringify(j.event);\n\n  j.notifyEmail = String(j.notifyEmail || '').trim();\n  j.emailTo = String(j.emailTo || j.notifyEmail || 'vogialuong301@gmail.com').trim();\n\n  item.json = j;\n}\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        816
+      ],
+      "id": "9b2e7187-89a3-4285-b866-82cc131f3de3",
+      "name": "Code (Prepare Log Row)"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_izTBnDpvASf0-gmFFaUD4AmaaNqL__as1KQr7vTcUw",
+          "mode": "list",
+          "cachedResultName": "P2P_Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_izTBnDpvASf0-gmFFaUD4AmaaNqL__as1KQr7vTcUw/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_izTBnDpvASf0-gmFFaUD4AmaaNqL__as1KQr7vTcUw/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "id"
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        464,
+        816
+      ],
+      "id": "63a2a51c-d6e1-42b4-a7ca-487d3edc23f7",
+      "name": "Google Sheets - Append Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "iuJFyJvReYXum1v0",
+          "name": "Google Sheets account"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.emailTo ? String($json.emailTo).trim() : '' }}",
+        "subject": "={{$json.emailSubject}}",
+        "message": "={{$json.emailBody}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        688,
+        816
+      ],
+      "id": "e6948e0a-1202-4c20-87d6-13f4f5cdbd73",
+      "name": "Gmail - Send",
+      "webhookId": "b3f03a1e-214f-4b71-9478-f448d754feea",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "OEoCCDjZnS4d9Ps2",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfor (const item of items) {\n  const j = item.json || {};\n\n  const status = String(j.securityStatus || '').trim().toUpperCase();\n  const verdict = String(j.securityVerdict || '').trim().toUpperCase();\n  const msg = String(j.securityMessage || '').trim().toLowerCase();\n\n  const verdictBad = ['HIGH', 'MALICIOUS', 'SUSPICIOUS', 'QUARANTINED', 'BLOCKED'];\n  const msgBad = msg.includes('suspicious') || msg.includes('mismatch') || msg.includes('malware');\n\n  j.isSafe = (status === 'SAFE') && !verdictBad.includes(verdict) && !msgBad;\n\n  item.json = j;\n}\n\nreturn items;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1344,
+        528
+      ],
+      "id": "033c8e21-cc07-4118-a079-e29820a9ec00",
+      "name": "Compute isSafe"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook (file-received)": {
+      "main": [
+        [
+          {
+            "node": "Code (Flatten Payload)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Flatten Payload)": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook (ACK Early)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Code (Trim Content)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Trim Content)": {
+      "main": [
+        [
+          {
+            "node": "Compute isSafe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF (SAFE?)": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code (Build Email - Not SAFE)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Build Email - Not SAFE)": {
+      "main": [
+        [
+          {
+            "node": "Code (Prepare Log Row)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain (Gemini)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Code (Parse AI JSON)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Parse AI JSON)": {
+      "main": [
+        [
+          {
+            "node": "Code (Normalize + Validate Event Time)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Normalize + Validate Event Time)": {
+      "main": [
+        [
+          {
+            "node": "IF (Create Event?)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF (Create Event?)": {
+      "main": [
+        [
+          {
+            "node": "Merge (Input + Calendar Result)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create an event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code (Build Email - Summary)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create an event": {
+      "main": [
+        [
+          {
+            "node": "Merge (Input + Calendar Result)",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge (Input + Calendar Result)": {
+      "main": [
+        [
+          {
+            "node": "Code (Build Email - Event)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Build Email - Event)": {
+      "main": [
+        [
+          {
+            "node": "Code (Prepare Log Row)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Build Email - Summary)": {
+      "main": [
+        [
+          {
+            "node": "Code (Prepare Log Row)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Prepare Log Row)": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Append Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Append Log": {
+      "main": [
+        [
+          {
+            "node": "Gmail - Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute isSafe": {
+      "main": [
+        [
+          {
+            "node": "IF (SAFE?)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "f971974c-588b-464f-b7b1-b4c5c4ff7b4a",
+  "meta": {
+    "instanceId": "b5168d1ed7e1dde7523846c9e4db4e70dbbdfd4d682d0152a370247448fac325"
+  },
+  "id": "ooqJqlI151vpDmbT",
+  "tags": []
+}
